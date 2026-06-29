@@ -1,0 +1,115 @@
+from flask import Blueprint, jsonify, render_template, request
+from sqlalchemy import distinct, func, text
+
+from database.db import db
+from database.models import Article, CVE
+from modules.cve.enrichment import enrich_cve
+
+# Create the main Blueprint
+main_bp = Blueprint('main', __name__)
+
+
+@main_bp.route('/')
+def index():
+    """Render the CTI Platform Dashboard (welcome page)."""
+    return render_template('index.html')
+
+
+@main_bp.route('/health')
+def health():
+    """
+    Health check endpoint.
+    Verifies that the database is connected and responsive.
+    """
+    try:
+        # Use connection pool directly to avoid leaving open transactions on the session
+        with db.engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+        return jsonify({
+            "status": "ok",
+            "database": "connected"
+        }), 200
+    except Exception as e:
+        # Return a 500 Internal Server Error if the database connection fails
+        return jsonify({
+            "status": "error",
+            "database": "disconnected",
+            "message": str(e)
+        }), 500
+
+
+@main_bp.route('/api/dashboard/summary')
+def dashboard_summary():
+    """Return live dashboard metrics and recent articles for the frontend."""
+    try:
+        article_count = Article.query.count()
+        source_count = db.session.query(func.count(distinct(Article.source))).scalar() or 0
+        recent_articles = Article.query.order_by(
+            Article.published_date.desc(),
+            Article.created_at.desc(),
+        ).limit(10).all()
+        cve_count = CVE.query.count()
+        recent_cves = CVE.query.order_by(
+            CVE.published_date.desc(),
+            CVE.created_at.desc(),
+        ).limit(10).all()
+
+        return jsonify({
+            "status": "success",
+            "article_count": article_count,
+            "source_count": source_count,
+            "sources": [source[0] for source in db.session.query(distinct(Article.source)).order_by(Article.source).all() if source[0]],
+            "recent_articles": [_article_to_dict(article) for article in recent_articles],
+            "cve_count": cve_count,
+            "cves": [_cve_to_dict(cve) for cve in recent_cves],
+        }), 200
+    except Exception as exc:  # pylint: disable=broad-except
+        return jsonify({
+            "status": "error",
+            "message": str(exc),
+        }), 500
+
+
+@main_bp.route('/api/cves/enrich', methods=['POST'])
+def enrich_cves():
+    """Enrich one or more CVEs from NVD and CISA data sources."""
+    payload = request.get_json(silent=True) or {}
+    cve_ids = payload.get('cve_ids') or []
+
+    if not isinstance(cve_ids, list) or not cve_ids:
+        return jsonify({"status": "error", "message": "Provide a non-empty 'cve_ids' list."}), 400
+
+    results = []
+    for cve_id in cve_ids:
+        results.append(enrich_cve(str(cve_id)))
+
+    return jsonify({"status": "success", "results": results}), 200
+
+
+def _article_to_dict(article: Article) -> dict:
+    return {
+        "id": article.id,
+        "title": article.title,
+        "source": article.source,
+        "author": article.author,
+        "url": article.url,
+        "guid": article.guid,
+        "summary": article.summary,
+        "tags": article.tags,
+        "published_date": article.published_date.isoformat() if article.published_date else None,
+        "created_at": article.created_at.isoformat() if article.created_at else None,
+    }
+
+
+def _cve_to_dict(cve: CVE) -> dict:
+    return {
+        "id": cve.id,
+        "cvss": cve.cvss,
+        "severity": cve.severity,
+        "published_date": cve.published_date.isoformat() if cve.published_date else None,
+        "modified_date": cve.modified_date.isoformat() if cve.modified_date else None,
+        "vendor": cve.vendor,
+        "product": cve.product,
+        "description": cve.description,
+        "created_at": cve.created_at.isoformat() if cve.created_at else None,
+    }

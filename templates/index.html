@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Aegis Intel | Cyber Threat Intelligence Platform</title>
+  <meta name="description" content="Enterprise Cyber Threat Intelligence (CTI) platform for SOC analysts and security researchers. Track CVEs, CISA KEV, EPSS, and threat news in real-time.">
+  
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  
+  <!-- Stylesheet served via Flask static -->
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
+</head>
+<body>
+  <!-- CTI Platform Layout Grid -->
+  <div class="app-container">
+    
+    <!-- Sidebar -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-logo">
+          <i data-lucide="shield-alert" class="brand-icon"></i>
+          <span class="logo-pulse"></span>
+        </div>
+        <span class="brand-name">AEGIS <span class="accent-text">INTEL</span></span>
+      </div>
+      
+      <nav class="sidebar-nav">
+        <ul>
+          <li>
+            <a href="#/dashboard" class="nav-link active" id="nav-dashboard">
+              <i data-lucide="layout-dashboard"></i>
+              <span>Dashboard</span>
+            </a>
+          </li>
+          <li>
+            <a href="#/cves" class="nav-link" id="nav-cves">
+              <i data-lucide="database"></i>
+              <span>CVE Database</span>
+            </a>
+          </li>
+          <li>
+            <a href="#/news" class="nav-link" id="nav-news">
+              <i data-lucide="newspaper"></i>
+              <span>Threat News</span>
+              <span class="badge badge-accent">New</span>
+            </a>
+          </li>
+          <li>
+            <a href="#/analytics" class="nav-link" id="nav-analytics">
+              <i data-lucide="line-chart"></i>
+              <span>Analytics</span>
+            </a>
+          </li>
+          <li>
+            <a href="#/search" class="nav-link" id="nav-search">
+              <i data-lucide="search"></i>
+              <span>Global Search</span>
+            </a>
+          </li>
+          <li>
+            <a href="#/about" class="nav-link" id="nav-about">
+              <i data-lucide="info"></i>
+              <span>About Platform</span>
+            </a>
+          </li>
+        </ul>
+      </nav>
+      
+      <div class="sidebar-footer">
+        <div class="system-status">
+          <span class="status-indicator online"></span>
+          <span class="status-text">SOC Feed Active</span>
+        </div>
+      </div>
+    </aside>
+    
+    <!-- Main Content Wrapper -->
+    <div class="main-wrapper">
+      
+      <!-- Top Header -->
+      <header class="top-header">
+        <button class="mobile-toggle" id="mobile-toggle" aria-label="Toggle Navigation">
+          <i data-lucide="menu"></i>
+        </button>
+        
+        <div class="header-title">
+          <h1 id="page-title">Dashboard</h1>
+          <span class="subtitle" id="page-subtitle">Security Operations Center Threat Feed</span>
+        </div>
+        
+        <div class="header-actions">
+          <!-- Global Search Bar -->
+          <div class="global-search-bar">
+            <i data-lucide="search" class="search-icon"></i>
+            <input type="text" id="global-search-input" placeholder="Search CVE, Vendor, Product, Article..." autocomplete="off">
+            <kbd class="search-kbd">/</kbd>
+          </div>
+          
+          <!-- Notifications -->
+          <div class="notification-menu-container">
+            <button class="icon-btn" id="notification-btn" aria-label="Notifications">
+              <i data-lucide="bell"></i>
+              <span class="btn-badge" id="notif-badge">3</span>
+            </button>
+            <div class="notification-dropdown" id="notification-dropdown">
+              <div class="dropdown-header">
+                <h3>Threat Alerts</h3>
+                <button class="text-btn text-xs" id="mark-all-read">Mark all read</button>
+              </div>
+              <div class="dropdown-list" id="notification-list">
+                <!-- Notifications will be injected here -->
+              </div>
+            </div>
+          </div>
+          
+          <!-- User Profile -->
+          <div class="user-profile">
+            <img src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=100&q=80" alt="Analyst Profile" class="avatar">
+            <div class="user-info">
+              <span class="user-name">Analyst_09</span>
+              <span class="user-role">Tier-2 Response</span>
+            </div>
+          </div>
+        </div>
+      </header>
+      
+      <!-- Main Content Area -->
+      <main class="content-area" id="content-area">
+        <!-- Views will be dynamically loaded here by app.js -->
+        <div class="loader-container">
+          <div class="cyber-spinner"></div>
+          <p class="loader-text">Decrypting Threat Intelligence Feed...</p>
+        </div>
+      </main>
+      
+      <!-- Footer -->
+      <footer class="footer">
+        <div class="footer-left">
+          <span>Aegis CTI Platform v1.0.0</span>
+          <span class="separator">|</span>
+          <a href="#" class="footer-link"><i data-lucide="github" class="inline-icon"></i> GitHub Repository</a>
+        </div>
+        <div class="footer-right">
+          <span class="last-updated">Last Threat Sync: <span id="sync-timestamp">Just now</span></span>
+        </div>
+      </footer>
+    </div>
+  </div>
+  
+  <!-- Backdrop for Mobile Sidebar -->
+  <div class="sidebar-overlay" id="sidebar-overlay"></div>
+  
+  <!-- Lucide Icons Library -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  
+  <!-- Application Scripts served via Flask static -->
+  <script src="{{ url_for('static', filename='js/data.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>

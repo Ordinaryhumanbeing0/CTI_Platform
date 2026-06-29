@@ -1,0 +1,52 @@
+[
+  {
+    "name": "The Hacker News",
+    "url": "https://feeds.feedburner.com/TheHackersNews",
+    "enabled": true
+  },
+  {
+    "name": "BleepingComputer",
+    "url": "https://www.bleepingcomputer.com/feed/",
+    "enabled": true
+  },
+  {
+    "name": "Krebs on Security",
+    "url": "https://krebsonsecurity.com/feed/",
+    "enabled": true
+  },
+  {
+    "name": "Dark Reading",
+    "url": "https://www.darkreading.com/rss.xml",
+    "enabled": true
+  },
+  {
+    "name": "Threatpost",
+    "url": "https://threatpost.com/feed/",
+    "enabled": true
+  },
+  {
+    "name": "CISA Alerts",
+    "url": "https://www.cisa.gov/news.xml",
+    "enabled": true
+  },
+  {
+    "name": "Schneier on Security",
+    "url": "https://www.schneier.com/feed/atom",
+    "enabled": true
+  },
+  {
+    "name": "SecurityWeek",
+    "url": "https://feeds.feedburner.com/securityweek",
+    "enabled": true
+  },
+  {
+    "name": "Naked Security (Sophos)",
+    "url": "https://nakedsecurity.sophos.com/feed/",
+    "enabled": true
+  },
+  {
+    "name": "Graham Cluley",
+    "url": "https://grahamcluley.com/feed/",
+    "enabled": true
+  }
+]
