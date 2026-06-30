@@ -1,3 +1,5 @@
+import json
+
 from flask import Blueprint, jsonify, render_template, request
 from sqlalchemy import distinct, func, text
 
@@ -102,6 +104,14 @@ def _article_to_dict(article: Article) -> dict:
 
 
 def _cve_to_dict(cve: CVE) -> dict:
+    epss_entry = cve.epss_entries[-1] if cve.epss_entries else None
+    references = []
+    if cve.references:
+        try:
+            references = json.loads(cve.references)
+        except json.JSONDecodeError:
+            references = [line for line in cve.references.splitlines() if line.strip()]
+
     return {
         "id": cve.id,
         "cvss": cve.cvss,
@@ -111,5 +121,18 @@ def _cve_to_dict(cve: CVE) -> dict:
         "vendor": cve.vendor,
         "product": cve.product,
         "description": cve.description,
+        "attack_vector": cve.attack_vector,
+        "attack_complexity": cve.attack_complexity,
+        "privileges_required": cve.privileges_required,
+        "user_interaction": cve.user_interaction,
+        "scope": cve.scope,
+        "confidentiality_impact": cve.confidentiality_impact,
+        "integrity_impact": cve.integrity_impact,
+        "availability_impact": cve.availability_impact,
+        "cwe": cve.cwe,
+        "references": references,
+        "epss": epss_entry.epss if epss_entry else None,
+        "percentile": epss_entry.percentile if epss_entry else None,
+        "kev": bool(cve.kev_entries),
         "created_at": cve.created_at.isoformat() if cve.created_at else None,
     }

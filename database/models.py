@@ -20,6 +20,16 @@ class CVE(db.Model):
     vendor = db.Column(db.String(100), nullable=True)
     product = db.Column(db.String(100), nullable=True)
     description = db.Column(db.Text, nullable=True)
+    attack_vector = db.Column(db.String(20), nullable=True)
+    attack_complexity = db.Column(db.String(20), nullable=True)
+    privileges_required = db.Column(db.String(20), nullable=True)
+    user_interaction = db.Column(db.String(20), nullable=True)
+    scope = db.Column(db.String(20), nullable=True)
+    confidentiality_impact = db.Column(db.String(20), nullable=True)
+    integrity_impact = db.Column(db.String(20), nullable=True)
+    availability_impact = db.Column(db.String(20), nullable=True)
+    cwe = db.Column(db.String(50), nullable=True)
+    references = db.Column(db.Text, nullable=True)
     
     # Timestamps
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
@@ -83,6 +93,24 @@ class KEV(db.Model):
     cve_id = db.Column(db.String(50), db.ForeignKey('cves.id'), nullable=False)
     date_added = db.Column(db.DateTime, nullable=True)
     description = db.Column(db.Text, nullable=True)
+
+    # CVSS Metrics
+    attack_vector = db.Column(db.String(20), nullable=True)
+    attack_complexity = db.Column(db.String(20), nullable=True)
+    privileges_required = db.Column(db.String(20), nullable=True)
+    user_interaction = db.Column(db.String(20), nullable=True)
+
+    scope = db.Column(db.String(20), nullable=True)
+
+    confidentiality_impact = db.Column(db.String(20), nullable=True)
+    integrity_impact = db.Column(db.String(20), nullable=True)
+    availability_impact = db.Column(db.String(20), nullable=True)
+
+    # Weakness
+    cwe = db.Column(db.String(50), nullable=True)
+
+    # References
+    references = db.Column(db.Text, nullable=True)
     
     # Timestamps
     created_at = db.Column(db.DateTime, default=datetime.utcnow)

@@ -5,6 +5,8 @@
 // ==========================================================================
 const state = {
   activeCharts: {},
+  cves: [],
+  cvesLoaded: false,
   notifications: [
     { id: "notif-1", title: "Active Scanning: CVE-2024-4577", desc: "PHP CGI argument injection scanning increased 240% in the last hour.", time: "10m ago", severity: "critical", unread: true },
     { id: "notif-2", title: "CISA KEV Update", desc: "CVE-2024-3400 (Palo Alto PAN-OS) added to CISA KEV catalog.", time: "2h ago", severity: "warning", unread: true },
@@ -26,6 +28,7 @@ const state = {
     vendorFilter: "all"
   }
 };
+window.liveCVEs = [];
 
 // ==========================================================================
 // 2. Routing & Navigation
@@ -467,7 +470,7 @@ async function renderDashboard(container) {
 }
 
 // --- 4.2 CVE Database View ---
-function renderCVEDatabase(container) {
+async function renderCVEDatabase(container) {
   // Render search filter layout
   container.innerHTML = `
     <div style="display: flex; flex-direction: column; gap: 1rem;">
@@ -518,13 +521,13 @@ function renderCVEDatabase(container) {
           <table class="cve-table" id="db-table">
             <thead>
               <tr>
-                <th style="cursor:pointer;" onclick="handleSort('id')">CVE ID ${getSortArrow('id')}</th>
-                <th style="cursor:pointer;" onclick="handleSort('cvss')">CVSS ${getSortArrow('cvss')}</th>
-                <th style="cursor:pointer;" onclick="handleSort('severity')">Severity ${getSortArrow('severity')}</th>
-                <th style="cursor:pointer;" onclick="handleSort('published')">Published ${getSortArrow('published')}</th>
-                <th style="cursor:pointer;" onclick="handleSort('vendor')">Vendor ${getSortArrow('vendor')}</th>
-                <th style="cursor:pointer;" onclick="handleSort('product')">Product ${getSortArrow('product')}</th>
-                <th style="cursor:pointer;" onclick="handleSort('epss')">EPSS ${getSortArrow('epss')}</th>
+                <th style="cursor:pointer;" data-sort="id">CVE ID ${getSortArrow('id')}</th>
+                <th style="cursor:pointer;" data-sort="cvss">CVSS ${getSortArrow('cvss')}</th>
+                <th style="cursor:pointer;" data-sort="severity">Severity ${getSortArrow('severity')}</th>
+                <th style="cursor:pointer;" data-sort="published">Published ${getSortArrow('published')}</th>
+                <th style="cursor:pointer;" data-sort="vendor">Vendor ${getSortArrow('vendor')}</th>
+                <th style="cursor:pointer;" data-sort="product">Product ${getSortArrow('product')}</th>
+                <th style="cursor:pointer;" data-sort="epss">EPSS ${getSortArrow('epss')}</th>
                 <th>KEV</th>
                 <th>Vector</th>
               </tr>
@@ -542,6 +545,13 @@ function renderCVEDatabase(container) {
       </div>
     </div>
   `;
+
+  document.querySelectorAll("[data-sort]").forEach(header => {
+    header.addEventListener("click", () => {
+      handleSort(header.dataset.sort);
+      renderCVEDatabase(container);
+    });
+  });
 
   // Attach event listeners to filters
   document.getElementById("db-search").addEventListener("input", (e) => {
@@ -568,7 +578,7 @@ function renderCVEDatabase(container) {
     updateCVETable();
   });
 
-  // Initial table render
+  await loadLiveCVEs();
   updateCVETable();
 }
 
@@ -577,145 +587,208 @@ function getSortArrow(column) {
   return state.cveTable.sortDirection === "asc" ? `<span class="sort-icon" style="color: var(--accent-cyan);">▲</span>` : `<span class="sort-icon" style="color: var(--accent-cyan);">▼</span>`;
 }
 
-window.handleSort = function(column) {
+function handleSort(column) {
   if (state.cveTable.sortColumn === column) {
     state.cveTable.sortDirection = state.cveTable.sortDirection === "asc" ? "desc" : "asc";
   } else {
     state.cveTable.sortColumn = column;
     state.cveTable.sortDirection = "desc"; // default to desc
   }
-  
-  // Re-render table headers to show new arrow
-  const container = document.getElementById("content-area");
-  renderCVEDatabase(container);
-};
-
-function updateCVETable() {
-  const tbody = document.getElementById("db-table-body");
-  const pagination = document.getElementById("db-pagination");
-  
-  if (!tbody || !pagination) return;
-
-  // 1. Filter
-  let filtered = window.mockData.cves.filter(c => {
-    // Search query
-    const q = state.cveTable.searchQuery.toLowerCase();
-    const matchesSearch = !q || 
-      c.id.toLowerCase().includes(q) || 
-      c.product.toLowerCase().includes(q) || 
-      c.vendor.toLowerCase().includes(q) || 
-      c.description.toLowerCase().includes(q);
-
-    // Severity
-    const matchesSeverity = state.cveTable.severityFilter === "all" || 
-      c.severity.toLowerCase() === state.cveTable.severityFilter;
-
-    // KEV
-    const matchesKev = state.cveTable.kevFilter === "all" || 
-      (state.cveTable.kevFilter === "kev" && c.kev) || 
-      (state.cveTable.kevFilter === "non-kev" && !c.kev);
-
-    // Vector
-    const matchesVector = state.cveTable.vectorFilter === "all" || 
-      c.attackVector.toLowerCase() === state.cveTable.vectorFilter;
-
-    return matchesSearch && matchesSeverity && matchesKev && matchesVector;
-  });
-
-  // 2. Sort
-  const col = state.cveTable.sortColumn;
-  const dir = state.cveTable.sortDirection === "asc" ? 1 : -1;
-
-  filtered.sort((a, b) => {
-    let valA = a[col];
-    let valB = b[col];
-
-    // Handle string comparisons
-    if (typeof valA === "string") {
-      return valA.localeCompare(valB) * dir;
-    }
-    
-    // Handle numeric comparisons
-    return (valA - valB) * dir;
-  });
-
-  // 3. Paginate
-  const totalItems = filtered.length;
-  const totalPages = Math.ceil(totalItems / state.cveTable.itemsPerPage) || 1;
-  
-  if (state.cveTable.currentPage > totalPages) {
-    state.cveTable.currentPage = totalPages;
-  }
-
-  const startIndex = (state.cveTable.currentPage - 1) * state.cveTable.itemsPerPage;
-  const paginated = filtered.slice(startIndex, startIndex + state.cveTable.itemsPerPage);
-
-  // 4. Render Table Rows
-  if (paginated.length === 0) {
-    tbody.innerHTML = `
-      <tr>
-        <td colspan="9" style="text-align: center; padding: 3rem; background-color: transparent;">
-          <div class="empty-state">
-            <i data-lucide="search-code"></i>
-            <h3>No CVEs Found</h3>
-            <p>Adjust your search query or filters to find results.</p>
-          </div>
-        </td>
-      </tr>
-    `;
-    pagination.innerHTML = "";
-    if (typeof lucide !== "undefined") lucide.createIcons();
-    return;
-  }
-
-  tbody.innerHTML = paginated.map(c => `
-    <tr class="table-row-hover" onclick="window.location.hash='#/cve/${c.id}'">
-      <td>${c.id}</td>
-      <td style="font-weight: 600;">${c.cvss.toFixed(1)}</td>
-      <td><span class="badge badge-${c.severity.toLowerCase()}">${c.severity}</span></td>
-      <td>${c.published}</td>
-      <td>${c.vendor}</td>
-      <td>${c.product}</td>
-      <td style="font-family: var(--font-mono);">${(c.epss * 100).toFixed(2)}%</td>
-      <td>${c.kev ? '<span class="badge badge-kev">KEV</span>' : '<span style="color: var(--text-muted); font-size: 0.75rem;">No</span>'}</td>
-      <td><span style="font-size: 0.8rem; font-weight:500;">${c.attackVector}</span></td>
-    </tr>
-  `).join("");
-
-  // 5. Render Pagination Controls
-  const endNum = Math.min(startIndex + state.cveTable.itemsPerPage, totalItems);
-  pagination.innerHTML = `
-    <div>
-      Showing <strong style="color: var(--text-primary);">${totalItems === 0 ? 0 : startIndex + 1}</strong> to 
-      <strong style="color: var(--text-primary);">${endNum}</strong> of 
-      <strong style="color: var(--text-primary);">${totalItems}</strong> entries
-    </div>
-    <div class="pagination-controls">
-      <button class="btn btn-secondary text-xs" ${state.cveTable.currentPage === 1 ? 'disabled' : ''} onclick="changePage(-1)">
-        <i data-lucide="chevron-left" style="width: 14px; height: 14px;"></i> Prev
-      </button>
-      <div style="display: flex; align-items: center; padding: 0 1rem; font-weight: 600;">
-        Page ${state.cveTable.currentPage} of ${totalPages}
-      </div>
-      <button class="btn btn-secondary text-xs" ${state.cveTable.currentPage === totalPages ? 'disabled' : ''} onclick="changePage(1)">
-        Next <i data-lucide="chevron-right" style="width: 14px; height: 14px;"></i>
-      </button>
-    </div>
-  `;
-
-  if (typeof lucide !== "undefined") {
-    lucide.createIcons();
-  }
 }
 
-window.changePage = function(offset) {
-  state.cveTable.currentPage += offset;
-  updateCVETable();
-};
+async function loadLiveCVEs(force = false) {
+  if (state.cvesLoaded && !force) return state.cves;
+
+  try {
+    const response = await fetch('/api/dashboard/summary');
+    if (!response.ok) throw new Error(`Dashboard API returned ${response.status}`);
+    const data = await response.json();
+    state.cves = Array.isArray(data.cves) ? data.cves : [];
+    state.cvesLoaded = true;
+  } catch (error) {
+    console.error("Error loading CVEs:", error);
+    state.cves = [];
+    state.cvesLoaded = true;
+  }
+
+  return state.cves;
+}
+
+function compareCVEs(a, b) {
+  const column = state.cveTable.sortColumn;
+  const direction = state.cveTable.sortDirection === "asc" ? 1 : -1;
+  const severityRank = { critical: 4, high: 3, medium: 2, low: 1 };
+
+  const valueFor = (cve) => {
+    if (column === "cvss" || column === "epss") return Number(cve[column]) || 0;
+    if (column === "published") return cve.published_date ? new Date(cve.published_date).getTime() : 0;
+    if (column === "severity") return severityRank[String(cve.severity || "").toLowerCase()] || 0;
+    return String(cve[column] || "").toLowerCase();
+  };
+
+  const left = valueFor(a);
+  const right = valueFor(b);
+  if (left < right) return -1 * direction;
+  if (left > right) return 1 * direction;
+  return 0;
+}
+
+function formatDate(value) {
+  if (!value) return "Unknown";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "Unknown" : date.toLocaleDateString();
+}
+
+function formatScore(value) {
+  const score = Number(value);
+  return Number.isFinite(score) ? score.toFixed(1) : "N/A";
+}
+
+function formatPercent(value) {
+  const score = Number(value);
+  return Number.isFinite(score) ? `${(score * 100).toFixed(2)}%` : "N/A";
+}
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+function updateCVETable() {
+    const tbody = document.getElementById("db-table-body");
+    const pagination = document.getElementById("db-pagination");
+
+    if (!tbody || !pagination) return;
+
+    const q = state.cveTable.searchQuery.trim().toLowerCase();
+    let filtered = state.cves.filter(c => {
+        const searchable = [c.id, c.vendor, c.product, c.description]
+            .map(value => String(value || "").toLowerCase());
+        const severity = String(c.severity || "").toLowerCase();
+        const vector = String(c.attack_vector || "").toLowerCase();
+        const matchesSearch = !q || searchable.some(value => value.includes(q));
+        const matchesSeverity = state.cveTable.severityFilter === "all" || severity === state.cveTable.severityFilter;
+        const matchesKev =
+            state.cveTable.kevFilter === "all" ||
+            (state.cveTable.kevFilter === "kev" && Boolean(c.kev)) ||
+            (state.cveTable.kevFilter === "non-kev" && !c.kev);
+        const matchesVector = state.cveTable.vectorFilter === "all" || vector === state.cveTable.vectorFilter;
+
+        return matchesSearch && matchesSeverity && matchesKev && matchesVector;
+    });
+    filtered.sort(compareCVEs);
+
+    // Pagination
+    const totalItems = filtered.length;
+    const totalPages = Math.ceil(totalItems / state.cveTable.itemsPerPage) || 1;
+
+    if (state.cveTable.currentPage > totalPages) {
+        state.cveTable.currentPage = totalPages;
+    }
+
+    const startIndex =
+        (state.cveTable.currentPage - 1) *
+        state.cveTable.itemsPerPage;
+
+    const paginated =
+        filtered.slice(
+            startIndex,
+            startIndex + state.cveTable.itemsPerPage
+        );
+
+    if (paginated.length === 0) {
+
+        tbody.innerHTML = `
+        <tr>
+            <td colspan="9">
+                No CVEs Found
+            </td>
+        </tr>
+        `;
+
+        pagination.innerHTML = "";
+        return;
+    }
+
+    tbody.innerHTML = paginated.map(c => {
+        const severity = c.severity || "Unknown";
+        const severityClass = severity.toLowerCase();
+        return `
+        <tr class="table-row-hover" data-cve-id="${escapeHtml(c.id)}">
+            <td style="font-family: var(--font-mono); color: var(--accent-cyan);">${escapeHtml(c.id)}</td>
+            <td style="font-weight: 600; text-align: center;">${formatScore(c.cvss)}</td>
+            <td><span class="badge badge-${escapeHtml(severityClass)}">${escapeHtml(severity)}</span></td>
+            <td>${formatDate(c.published_date)}</td>
+            <td>${escapeHtml(c.vendor || "Not Enriched")}</td>
+            <td>${escapeHtml(c.product || "Unknown")}</td>
+            <td style="font-family: var(--font-mono); text-align: center;">${formatPercent(c.epss)}</td>
+            <td>${c.kev ? '<span class="badge badge-kev">KEV</span>' : '<span style="color: var(--text-muted); font-size: 0.75rem;">No</span>'}</td>
+            <td>${escapeHtml(c.attack_vector || "Unknown")}</td>
+        </tr>
+    `;
+    }).join("");
+
+    tbody.querySelectorAll("[data-cve-id]").forEach(row => {
+        row.addEventListener("click", () => {
+            window.location.hash = `#/cve/${encodeURIComponent(row.dataset.cveId)}`;
+        });
+    });
+
+    const endNum = Math.min(
+        startIndex + state.cveTable.itemsPerPage,
+        totalItems
+    );
+
+    pagination.innerHTML = `
+        <div>
+            Showing ${startIndex + 1} -
+            ${endNum}
+            of
+            ${totalItems}
+        </div>
+
+        <div class="pagination-controls">
+
+            <button
+                class="btn btn-secondary text-xs"
+                data-page-delta="-1"
+                ${state.cveTable.currentPage === 1 ? "disabled" : ""}>
+                Prev
+            </button>
+
+            <span style="padding:0 1rem;">
+                Page ${state.cveTable.currentPage}
+                of
+                ${totalPages}
+            </span>
+
+            <button
+                class="btn btn-secondary text-xs"
+                data-page-delta="1"
+                ${state.cveTable.currentPage === totalPages ? "disabled" : ""}>
+                Next
+            </button>
+
+        </div>
+    `;
+
+    pagination.querySelectorAll("[data-page-delta]").forEach(button => {
+        button.addEventListener("click", () => {
+            state.cveTable.currentPage += Number(button.dataset.pageDelta);
+            updateCVETable();
+        });
+    });
+}
 
 // --- 4.3 CVE Detail View ---
-function renderCVEDetail(container, cveId) {
-  const cve = window.mockData.cves.find(c => c.id === cveId);
+async function renderCVEDetail(container, cveId) {
+  await loadLiveCVEs();
+  const decodedId = decodeURIComponent(cveId || "");
+  const cve = state.cves.find(c => c.id === decodedId);
 
   if (!cve) {
     container.innerHTML = `
@@ -729,16 +802,20 @@ function renderCVEDetail(container, cveId) {
     return;
   }
 
-  // Draw CVSS gauge variables
   const radius = 40;
   const circumference = 2 * Math.PI * radius;
-  const offset = circumference - (cve.cvss / 10) * circumference;
+  const cvss = Number(cve.cvss) || 0;
+  const epss = Number(cve.epss) || 0;
+  const offset = circumference - (cvss / 10) * circumference;
+  const severity = cve.severity || "Unknown";
+  const severityClass = severity.toLowerCase();
+  const references = Array.isArray(cve.references) ? cve.references : [];
   
   let cvssColor = "var(--accent-cyan)";
-  if (cve.severity === "Critical") cvssColor = "var(--color-critical)";
-  else if (cve.severity === "High") cvssColor = "var(--color-high)";
-  else if (cve.severity === "Medium") cvssColor = "var(--color-medium)";
-  else if (cve.severity === "Low") cvssColor = "var(--color-low)";
+  if (severityClass === "critical") cvssColor = "var(--color-critical)";
+  else if (severityClass === "high") cvssColor = "var(--color-high)";
+  else if (severityClass === "medium") cvssColor = "var(--color-medium)";
+  else if (severityClass === "low") cvssColor = "var(--color-low)";
 
   container.innerHTML = `
     <div class="detail-layout">
@@ -746,15 +823,15 @@ function renderCVEDetail(container, cveId) {
       <article class="dossier-card">
         <div class="dossier-header">
           <div class="dossier-id-section">
-            <h2>${cve.id}</h2>
+            <h2>${escapeHtml(cve.id)}</h2>
             <div class="dossier-meta">
-              <span>Published: <strong>${cve.published}</strong></span>
-              <span>Modified: <strong>${cve.modified}</strong></span>
-              <span>Class: <strong style="color: var(--accent-cyan);">${cve.cwe.split(" ")[0]}</strong></span>
+              <span>Published: <strong>${formatDate(cve.published_date)}</strong></span>
+              <span>Modified: <strong>${formatDate(cve.modified_date)}</strong></span>
+              <span>Class: <strong style="color: var(--accent-cyan);">${escapeHtml(cve.cwe || "Unknown")}</strong></span>
             </div>
           </div>
           <div style="display: flex; gap: 0.5rem;">
-            <span class="badge badge-${cve.severity.toLowerCase()}" style="font-size: 0.85rem; padding: 0.3rem 0.75rem;">${cve.severity} Severity</span>
+            <span class="badge badge-${escapeHtml(severityClass)}" style="font-size: 0.85rem; padding: 0.3rem 0.75rem;">${escapeHtml(severity)} Severity</span>
             ${cve.kev ? '<span class="badge badge-kev" style="font-size: 0.85rem; padding: 0.3rem 0.75rem;">CISA KEV</span>' : ''}
           </div>
         </div>
@@ -762,7 +839,7 @@ function renderCVEDetail(container, cveId) {
         <!-- Description -->
         <h3 class="section-title"><i data-lucide="align-left"></i> Description</h3>
         <div class="description-box">
-          ${cve.description}
+          ${escapeHtml(cve.description || "No description available yet.")}
         </div>
 
         <!-- Risk Factors (CVSS Details) -->
@@ -770,19 +847,19 @@ function renderCVEDetail(container, cveId) {
         <div class="details-list">
           <div class="detail-item">
             <span class="detail-label">Attack Vector (AV)</span>
-            <span class="detail-value">${cve.attackVector}</span>
+            <span class="detail-value">${escapeHtml(cve.attack_vector || "Unknown")}</span>
           </div>
           <div class="detail-item">
             <span class="detail-label">Attack Complexity (AC)</span>
-            <span class="detail-value">${cve.complexity}</span>
+            <span class="detail-value">${escapeHtml(cve.attack_complexity || "Unknown")}</span>
           </div>
           <div class="detail-item">
             <span class="detail-label">Privileges Required (PR)</span>
-            <span class="detail-value">${cve.privilegesRequired}</span>
+            <span class="detail-value">${escapeHtml(cve.privileges_required || "Unknown")}</span>
           </div>
           <div class="detail-item">
             <span class="detail-label">User Interaction (UI)</span>
-            <span class="detail-value">${cve.userInteraction}</span>
+            <span class="detail-value">${escapeHtml(cve.user_interaction || "Unknown")}</span>
           </div>
         </div>
 
@@ -791,27 +868,27 @@ function renderCVEDetail(container, cveId) {
         <div class="details-list" style="margin-bottom: 1.5rem;">
           <div class="detail-item">
             <span class="detail-label">Vendor</span>
-            <span class="detail-value" style="color: var(--accent-cyan);">${cve.vendor}</span>
+            <span class="detail-value" style="color: var(--accent-cyan);">${escapeHtml(cve.vendor || "Not Enriched")}</span>
           </div>
           <div class="detail-item">
             <span class="detail-label">Product / Package</span>
-            <span class="detail-value">${cve.product}</span>
+            <span class="detail-value">${escapeHtml(cve.product || "Unknown")}</span>
           </div>
           <div class="detail-item" style="grid-column: span 2;">
-            <span class="detail-label">Affected Version Range</span>
-            <span class="detail-value mono">${cve.affectedVersions}</span>
+            <span class="detail-label">Scope / Impact</span>
+            <span class="detail-value mono">${escapeHtml(cve.scope || "Unknown")} / C:${escapeHtml(cve.confidentiality_impact || "Unknown")} I:${escapeHtml(cve.integrity_impact || "Unknown")} A:${escapeHtml(cve.availability_impact || "Unknown")}</span>
           </div>
         </div>
 
         <!-- References -->
         <h3 class="section-title"><i data-lucide="external-link"></i> External Intelligence & References</h3>
         <ul class="reference-list">
-          ${cve.references.map(ref => `
+          ${references.length ? references.map(ref => `
             <li>
               <i data-lucide="link" style="width:14px; height:14px; color: var(--text-muted);"></i>
-              <a href="${ref}" target="_blank" rel="noopener noreferrer">${ref}</a>
+              <a href="${escapeHtml(ref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(ref)}</a>
             </li>
-          `).join("")}
+          `).join("") : '<li><span style="color: var(--text-muted);">No references available.</span></li>'}
         </ul>
       </article>
 
@@ -828,8 +905,8 @@ function renderCVEDetail(container, cveId) {
                       style="stroke-dasharray: ${circumference}; stroke-dashoffset: ${offset}; stroke: ${cvssColor};" />
             </svg>
             <div class="cvss-score-text">
-              <span class="cvss-number">${cve.cvss.toFixed(1)}</span>
-              <span class="cvss-label">${cve.severity}</span>
+              <span class="cvss-number">${formatScore(cvss)}</span>
+              <span class="cvss-label">${escapeHtml(severity)}</span>
             </div>
           </div>
           <div style="font-size: 0.8rem; color: var(--text-secondary);">
@@ -841,10 +918,10 @@ function renderCVEDetail(container, cveId) {
         <div class="epss-container">
           <div class="epss-header">
             <span>EPSS Probability</span>
-            <span style="color: var(--accent-cyan); font-family: var(--font-mono);">${(cve.epss * 100).toFixed(2)}%</span>
+            <span style="color: var(--accent-cyan); font-family: var(--font-mono);">${formatPercent(epss)}</span>
           </div>
           <div class="epss-bar">
-            <div class="epss-fill" style="width: ${cve.epss * 100}%"></div>
+            <div class="epss-fill" style="width: ${epss * 100}%"></div>
           </div>
           <p class="epss-description">
             The Exploit Prediction Scoring System estimates the probability (0-1) of this vulnerability being actively exploited in the wild within the next 30 days.
@@ -854,19 +931,29 @@ function renderCVEDetail(container, cveId) {
         <!-- Action Panel -->
         <div class="card" style="padding: 1.25rem; display: flex; flex-direction: column; gap: 0.75rem;">
           <h4 style="font-size: 0.875rem; font-weight: 600; color: var(--text-primary);">Analyst Actions</h4>
-          <button class="btn btn-primary text-xs" onclick="alert('Exporting STIX 2.1 Bundle for ${cve.id}...')">
+          <button class="btn btn-primary text-xs" id="export-stix-btn">
             <i data-lucide="download" style="width:14px; height:14px;"></i> Export STIX Bundle
           </button>
-          <button class="btn btn-secondary text-xs" onclick="alert('Creating incident ticket in Jira...')">
+          <button class="btn btn-secondary text-xs" id="create-ticket-btn">
             <i data-lucide="ticket" style="width:14px; height:14px;"></i> Create Jira Incident
           </button>
-          <button class="btn btn-secondary text-xs" onclick="window.location.hash='#/cves'">
+          <button class="btn btn-secondary text-xs" id="back-to-cves-btn">
             <i data-lucide="database" style="width:14px; height:14px;"></i> Back to Database
           </button>
         </div>
       </aside>
     </div>
   `;
+
+  document.getElementById("export-stix-btn")?.addEventListener("click", () => {
+    alert(`Exporting STIX 2.1 Bundle for ${cve.id}...`);
+  });
+  document.getElementById("create-ticket-btn")?.addEventListener("click", () => {
+    alert("Creating incident ticket in Jira...");
+  });
+  document.getElementById("back-to-cves-btn")?.addEventListener("click", () => {
+    window.location.hash = "#/cves";
+  });
 }
 
 // --- 4.4 Threat News View ---
@@ -1116,10 +1203,11 @@ function initCharts() {
 
   // Chart 1: Severity Distribution
   if (ctxSeverity) {
-    const critical = window.mockData.cves.filter(c => c.severity === "Critical").length;
-    const high = window.mockData.cves.filter(c => c.severity === "High").length;
-    const medium = window.mockData.cves.filter(c => c.severity === "Medium").length;
-    const low = window.mockData.cves.filter(c => c.severity === "Low").length;
+    const cves = state.cves;
+    const critical = cves.filter(c => String(c.severity || "").toLowerCase() === "critical").length;
+    const high = cves.filter(c => String(c.severity || "").toLowerCase() === "high").length;
+    const medium = cves.filter(c => String(c.severity || "").toLowerCase() === "medium").length;
+    const low = cves.filter(c => String(c.severity || "").toLowerCase() === "low").length;
 
     state.activeCharts.severity = new Chart(ctxSeverity, {
       type: "doughnut",
@@ -1149,8 +1237,9 @@ function initCharts() {
   // Chart 2: Top Affected Vendors
   if (ctxVendors) {
     const vendorCounts = {};
-    window.mockData.cves.forEach(c => {
-      vendorCounts[c.vendor] = (vendorCounts[c.vendor] || 0) + 1;
+    state.cves.forEach(c => {
+      const vendor = c.vendor || "Unknown";
+      vendorCounts[vendor] = (vendorCounts[vendor] || 0) + 1;
     });
     const sortedVendors = Object.entries(vendorCounts)
       .sort((a, b) => b[1] - a[1])
@@ -1221,9 +1310,9 @@ function initCharts() {
 
   // Chart 4: EPSS vs CVSS Score (Scatter Plot)
   if (ctxEpssCvss) {
-    const scatterData = window.mockData.cves.map(c => ({
-      x: c.cvss,
-      y: c.epss * 100
+    const scatterData = state.cves.map(c => ({
+      x: Number(c.cvss) || 0,
+      y: (Number(c.epss) || 0) * 100
     }));
 
     state.activeCharts.epssCvss = new Chart(ctxEpssCvss, {
@@ -1300,7 +1389,8 @@ function initCharts() {
 }
 
 // --- 4.6 Global Search View ---
-function renderSearch(container, query) {
+async function renderSearch(container, query) {
+  await loadLiveCVEs();
   const decodedQuery = decodeURIComponent(query).trim().toLowerCase();
 
   if (!decodedQuery) {
@@ -1315,12 +1405,12 @@ function renderSearch(container, query) {
   }
 
   // 1. Search CVEs
-  const matchedCVEs = window.mockData.cves.filter(c => 
-    c.id.toLowerCase().includes(decodedQuery) ||
-    c.vendor.toLowerCase().includes(decodedQuery) ||
-    c.product.toLowerCase().includes(decodedQuery) ||
-    c.cwe.toLowerCase().includes(decodedQuery) ||
-    c.description.toLowerCase().includes(decodedQuery)
+  const matchedCVEs = state.cves.filter(c => 
+    String(c.id || "").toLowerCase().includes(decodedQuery) ||
+    String(c.vendor || "").toLowerCase().includes(decodedQuery) ||
+    String(c.product || "").toLowerCase().includes(decodedQuery) ||
+    String(c.cwe || "").toLowerCase().includes(decodedQuery) ||
+    String(c.description || "").toLowerCase().includes(decodedQuery)
   );
 
   // 2. Search News
@@ -1332,15 +1422,17 @@ function renderSearch(container, query) {
 
   // 3. Extract unique Vendors / Products matched
   const matchedVendors = [...new Set(
-    window.mockData.cves
-      .filter(c => c.vendor.toLowerCase().includes(decodedQuery))
+    state.cves
+      .filter(c => String(c.vendor || "").toLowerCase().includes(decodedQuery))
       .map(c => c.vendor)
+      .filter(Boolean)
   )];
 
   const matchedProducts = [...new Set(
-    window.mockData.cves
-      .filter(c => c.product.toLowerCase().includes(decodedQuery))
+    state.cves
+      .filter(c => String(c.product || "").toLowerCase().includes(decodedQuery))
       .map(c => c.product)
+      .filter(Boolean)
   )];
 
   const totalResults = matchedCVEs.length + matchedNews.length + matchedVendors.length + matchedProducts.length;
@@ -1380,11 +1472,11 @@ function renderSearch(container, query) {
               <tbody>
                 ${matchedCVEs.map(c => `
                   <tr class="table-row-hover" onclick="window.location.hash='#/cve/${c.id}'">
-                    <td>${c.id}</td>
-                    <td>${c.vendor} / ${c.product}</td>
-                    <td style="font-weight:600;">${c.cvss.toFixed(1)}</td>
-                    <td><span class="badge badge-${c.severity.toLowerCase()}">${c.severity}</span></td>
-                    <td style="font-family:var(--font-mono);">${(c.epss*100).toFixed(2)}%</td>
+                    <td>${escapeHtml(c.id)}</td>
+                    <td>${escapeHtml(c.vendor || 'Unknown')} / ${escapeHtml(c.product || 'Unknown')}</td>
+                    <td style="font-weight:600;">${formatScore(c.cvss)}</td>
+                    <td><span class="badge badge-${escapeHtml(String(c.severity || 'unknown').toLowerCase())}">${escapeHtml(c.severity || 'Unknown')}</span></td>
+                    <td style="font-family:var(--font-mono);">${formatPercent(c.epss)}</td>
                     <td>${c.kev ? '<span class="badge badge-kev">KEV</span>' : '<span style="color:var(--text-muted); font-size:0.75rem;">No</span>'}</td>
                   </tr>
                 `).join("")}
