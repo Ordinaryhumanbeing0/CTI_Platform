@@ -265,3 +265,42 @@ To enable automatic updates every N hours:
 | `vendors` | `id`, `name` (unique) |
 
 Migration history is tracked automatically by Alembic in the `alembic_version` table.
+
+---
+
+## System Architecture
+
+The CTI Platform processes threat intelligence using the following pipeline:
+
+```text
+RSS Feeds
+     │
+     ▼
+RSS Parser
+     │
+     ▼
+CVE Extraction
+     │
+     ▼
+CVE Enrichment
+     │
+     ▼
+MySQL Database
+     │
+     ▼
+Flask REST API
+     │
+     ▼
+Frontend Dashboard
+```
+
+### Workflow
+
+1. Collect threat intelligence from RSS feeds.
+2. Parse articles and extract CVE identifiers.
+3. Enrich CVEs using external intelligence sources (NVD, KEV, EPSS).
+4. Store enriched data in MySQL.
+5. Expose the data through Flask REST APIs.
+6. Display live vulnerability intelligence in the frontend dashboard.
+
+---
