@@ -1,4 +1,5 @@
 import json
+from datetime import datetime
 
 from flask import Blueprint, jsonify, render_template, request
 from sqlalchemy import distinct, func, text
@@ -40,6 +41,31 @@ def health():
         }), 500
 
 
+def get_last_updated() -> str:
+    """Helper to query the latest updated/created timestamp from articles and CVEs."""
+    try:
+        max_article_created = db.session.query(func.max(Article.created_at)).scalar()
+        max_article_updated = db.session.query(func.max(Article.updated_at)).scalar()
+        max_cve_created = db.session.query(func.max(CVE.created_at)).scalar()
+        max_cve_updated = db.session.query(func.max(CVE.updated_at)).scalar()
+        
+        times = [t for t in [max_article_created, max_article_updated, max_cve_created, max_cve_updated] if t is not None]
+        if times:
+            latest_time = max(times)
+            return latest_time.strftime("%Y-%m-%dT%H:%M:%SZ")
+    except Exception as exc:
+        pass
+    return "1970-01-01T00:00:00Z"
+
+
+@main_bp.route('/api/dashboard/status', methods=['GET'])
+def dashboard_status():
+    """Lightweight endpoint returning only the database's last updated timestamp."""
+    return jsonify({
+        "last_updated": get_last_updated()
+    }), 200
+
+
 @main_bp.route('/api/dashboard/summary')
 def dashboard_summary():
     """Return live dashboard metrics and recent articles for the frontend."""
@@ -56,14 +82,26 @@ def dashboard_summary():
             CVE.created_at.desc(),
         ).limit(10).all()
 
+        sources_list = [source[0] for source in db.session.query(distinct(Article.source)).order_by(Article.source).all() if source[0]]
+
         return jsonify({
             "status": "success",
+            "last_updated": get_last_updated(),
+            "stats": {
+                "article_count": article_count,
+                "source_count": source_count,
+                "cve_count": cve_count,
+                "sources": sources_list,
+            },
+            "articles": [_article_to_dict(article) for article in recent_articles],
+            "cves": [_cve_to_dict(cve) for cve in recent_cves],
+            
+            # Legacy fields for backwards compatibility
             "article_count": article_count,
             "source_count": source_count,
-            "sources": [source[0] for source in db.session.query(distinct(Article.source)).order_by(Article.source).all() if source[0]],
+            "sources": sources_list,
             "recent_articles": [_article_to_dict(article) for article in recent_articles],
             "cve_count": cve_count,
-            "cves": [_cve_to_dict(cve) for cve in recent_cves],
         }), 200
     except Exception as exc:  # pylint: disable=broad-except
         return jsonify({

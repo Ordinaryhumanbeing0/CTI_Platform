@@ -28,6 +28,13 @@ def create_app(config_class=Config):
     with app.app_context():
         from database import models  # noqa: F401
         
+    # Start background scheduler
+    if not app.testing:
+        # Prevent running twice in debug mode with Werkzeug reloader
+        if os.environ.get("WERKZEUG_RUN_MAIN") == "true" or not app.config.get("DEBUG"):
+            from modules.rss.scheduler import start_scheduler
+            start_scheduler(app)
+
     return app
 
 if __name__ == "__main__":

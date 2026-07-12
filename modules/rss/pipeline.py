@@ -82,8 +82,8 @@ def run_pipeline() -> dict[str, Any]:
     # ------------------------------------------------------------------
     # Step 4 — Store
     # ------------------------------------------------------------------
-    inserted = storage.store_articles(new_articles)
-    summary["articles_added"] = inserted
+    inserted_count, inserted_articles = storage.store_articles(new_articles)
+    summary["articles_added"] = inserted_count
 
     # ------------------------------------------------------------------
     # Summary

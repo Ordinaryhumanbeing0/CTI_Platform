@@ -74,3 +74,22 @@ def test_rss_articles_endpoint_returns_paginated_results(client):
     assert payload["status"] == "success"
     assert payload["total"] >= 1
     assert len(payload["articles"]) >= 1
+
+
+def test_dashboard_status_endpoint(client):
+    response = client.get("/api/dashboard/status")
+    assert response.status_code == 200
+    payload = response.get_json()
+    assert "last_updated" in payload
+
+
+def test_dashboard_summary_improved(client):
+    response = client.get("/api/dashboard/summary")
+    assert response.status_code == 200
+    payload = response.get_json()
+    assert "last_updated" in payload
+    assert "stats" in payload
+    assert "articles" in payload
+    assert "cves" in payload
+    assert "article_count" in payload  # legacy
+

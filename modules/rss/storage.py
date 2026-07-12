@@ -24,7 +24,7 @@ logger = get_logger(__name__)
 # Public API
 # ---------------------------------------------------------------------------
 
-def store_articles(articles: list[dict[str, Any]]) -> int:
+def store_articles(articles: list[dict[str, Any]]) -> tuple[int, list[Article]]:
     """
     Persist a list of new (already-deduplicated) articles to the database.
 
@@ -36,18 +36,20 @@ def store_articles(articles: list[dict[str, Any]]) -> int:
 
     Returns
     -------
-    int
-        The number of articles successfully inserted.
+    tuple[int, list[Article]]
+        The number of articles successfully inserted, and the list of inserted Article objects.
     """
     if not articles:
         logger.info("No new articles to store.")
-        return 0
+        return 0, []
 
     inserted = 0
+    inserted_articles = []
     try:
         for article_data in articles:
             obj = _dict_to_model(article_data)
             db.session.add(obj)
+            inserted_articles.append(obj)
             inserted += 1
             logger.info(
                 "Queued for insert: '%s' [%s]",
@@ -65,8 +67,9 @@ def store_articles(articles: list[dict[str, Any]]) -> int:
             inserted, exc, exc_info=True
         )
         inserted = 0
+        inserted_articles = []
 
-    return inserted
+    return inserted, inserted_articles
 
 
 # ---------------------------------------------------------------------------

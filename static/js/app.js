@@ -180,6 +180,9 @@ document.addEventListener("DOMContentLoaded", () => {
   // Set sync timestamp
   const date = new Date();
   document.getElementById("sync-timestamp").textContent = date.toLocaleTimeString();
+
+  // Start polling
+  initPolling();
 });
 
 function closeMobileSidebar() {
@@ -283,7 +286,7 @@ async function renderDashboard(container) {
             <span>Total Vulnerabilities</span>
             <i data-lucide="shield"></i>
           </div>
-          <div class="stat-value">${payload.cve_count || fallbackStats.total}</div>
+          <div class="stat-value" id="stat-total-cves">${payload.cve_count || fallbackStats.total}</div>
           <div class="stat-trend">
             <span class="trend-neutral">Database active</span>
           </div>
@@ -298,12 +301,12 @@ async function renderDashboard(container) {
             <span>Critical Severity</span>
             <i data-lucide="flame" style="color: var(--color-critical);"></i>
           </div>
-          <div class="stat-value" style="color: var(--color-critical);">${critical}</div>
+          <div class="stat-value" id="stat-critical-cves" style="color: var(--color-critical);">${critical}</div>
           <div class="stat-trend">
             <span class="trend-up"><i data-lucide="trending-up" class="inline-icon"></i> Active threats</span>
           </div>
           <div class="stat-progress-bar">
-            <div class="stat-progress-fill critical" style="width: ${(critical/total*100).toFixed(0)}%"></div>
+            <div class="stat-progress-fill critical" id="stat-critical-fill" style="width: ${total ? (critical/total*100).toFixed(0) : 0}%"></div>
           </div>
         </div>
 
@@ -313,12 +316,12 @@ async function renderDashboard(container) {
             <span>CISA KEV Catalog</span>
             <i data-lucide="alert-octagon" style="color: var(--color-high);"></i>
           </div>
-          <div class="stat-value" style="color: var(--color-high);">${kevCount}</div>
+          <div class="stat-value" id="stat-kev-cves" style="color: var(--color-high);">${kevCount}</div>
           <div class="stat-trend">
             <span class="trend-up"><i data-lucide="shield-alert" class="inline-icon"></i> Known Exploited</span>
           </div>
           <div class="stat-progress-bar">
-            <div class="stat-progress-fill high" style="width: ${(kevCount/Math.max(total, 1)*100).toFixed(0)}%"></div>
+            <div class="stat-progress-fill high" id="stat-kev-fill" style="width: ${total ? (kevCount/total*100).toFixed(0) : 0}%"></div>
           </div>
         </div>
 
@@ -328,12 +331,12 @@ async function renderDashboard(container) {
             <span>Avg EPSS Score</span>
             <i data-lucide="target" style="color: var(--accent-cyan);"></i>
           </div>
-          <div class="stat-value">${avgEpss}%</div>
+          <div class="stat-value" id="stat-avg-epss">${avgEpss}%</div>
           <div class="stat-trend">
             <span class="trend-neutral">Exploitation probability</span>
           </div>
           <div class="stat-progress-bar">
-            <div class="stat-progress-fill cyan" style="width: ${avgEpss}%"></div>
+            <div class="stat-progress-fill cyan" id="stat-epss-fill" style="width: ${avgEpss}%"></div>
           </div>
         </div>
       </section>
@@ -362,7 +365,7 @@ async function renderDashboard(container) {
                     <th>KEV</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody id="dashboard-recent-cves-body">
                   ${recentCVEs.map(c => {
                     const cvss = c.cvss ? Number(c.cvss).toFixed(1) : 'N/A';
                     const severity = c.severity ? c.severity : 'Unknown';
@@ -395,7 +398,7 @@ async function renderDashboard(container) {
               <h3 style="font-size: 1.15rem; color: var(--text-primary);">Latest Threat Advisory News</h3>
               <a href="#/news" class="text-btn text-xs">All Articles <i data-lucide="arrow-right" style="width:12px; height:12px;"></i></a>
             </div>
-            <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 1rem; margin-top: 0.75rem;">
+            <div id="dashboard-recent-news-grid" style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 1rem; margin-top: 0.75rem;">
               ${recentNews.map(n => `
                 <div class="search-mini-card" style="justify-content: space-between; min-height: 140px; cursor: pointer;" onclick="window.location.hash='#/news'">
                   <div>
@@ -424,7 +427,7 @@ async function renderDashboard(container) {
               <h3 style="font-size: 1.15rem; color: var(--text-primary);">Top Risk Vulnerabilities</h3>
               <i data-lucide="activity" style="color: var(--color-critical);"></i>
             </div>
-            <div style="display: flex; flex-direction: column; gap: 0.75rem; max-height: 320px; overflow-y: auto; padding-right: 0.25rem; margin-top: 0.75rem;">
+            <div id="dashboard-top-risk-list" style="display: flex; flex-direction: column; gap: 0.75rem; max-height: 320px; overflow-y: auto; padding-right: 0.25rem; margin-top: 0.75rem;">
               ${recentCVEs.map(c => {
                 const cvss = c.cvss ? Number(c.cvss).toFixed(1) : 'N/A';
                 const severity = c.severity || 'Unknown';
@@ -452,7 +455,7 @@ async function renderDashboard(container) {
               <h3 style="font-size: 1.15rem; color: var(--text-primary);">Updates Timeline</h3>
               <i data-lucide="clock" style="color: var(--accent-blue);"></i>
             </div>
-            <div class="timeline-list">
+            <div class="timeline-list" id="dashboard-timeline-list">
               ${recentCVEs.length > 0 ? recentCVEs.map(c => `
                 <div class="timeline-item">
                   <span class="timeline-marker info"></span>
@@ -549,7 +552,20 @@ async function renderCVEDatabase(container) {
   document.querySelectorAll("[data-sort]").forEach(header => {
     header.addEventListener("click", () => {
       handleSort(header.dataset.sort);
-      renderCVEDatabase(container);
+      // Update just the sort arrows without re-rendering the entire view
+      document.querySelectorAll("[data-sort]").forEach(h => {
+        const col = h.dataset.sort;
+        const arrowSpan = h.querySelector(".sort-icon");
+        if (!arrowSpan) return;
+        if (state.cveTable.sortColumn !== col) {
+          arrowSpan.textContent = "↕";
+          arrowSpan.style.color = "";
+        } else {
+          arrowSpan.textContent = state.cveTable.sortDirection === "asc" ? "▲" : "▼";
+          arrowSpan.style.color = "var(--accent-cyan)";
+        }
+      });
+      updateCVETable();
     });
   });
 
@@ -1025,9 +1041,9 @@ function renderThreatNews(container) {
       const srcSelect = document.getElementById('news-filter-source');
       const venSelect = document.getElementById('news-filter-vendor');
 
-      // Populate selects
-      srcSelect.innerHTML = `<option value=\"all\">All Sources</option>` + sourceList.map(s => `<option value=\"${s}\">${s}</option>`).join('');
-      venSelect.innerHTML = `<option value=\"all\">All Vendors</option>` + vendorList.map(v => `<option value=\"${v}\">${v}</option>`).join('');
+      // Populate selects (use single quotes to avoid HTML attribute issues)
+      srcSelect.innerHTML = "<option value='all'>All Sources</option>" + sourceList.map(s => `<option value='${s}'>${s}</option>`).join('');
+      venSelect.innerHTML = "<option value='all'>All Vendors</option>" + vendorList.map(v => `<option value='${v}'>${v}</option>`).join('');
 
       // Trigger initial render
       updateNewsFeed();
@@ -1044,6 +1060,10 @@ function updateNewsFeed() {
   const container = document.getElementById("news-cards-container");
   if (!container) return;
 
+  // Guard: if liveNews has never been set, use mockData as fallback
+  if (typeof window.liveNews === 'undefined') {
+    window.liveNews = [];
+  }
   const dataSource = (window.liveNews && window.liveNews.length) ? window.liveNews : window.mockData.news;
 
   const filtered = dataSource.filter(n => {
@@ -1095,13 +1115,21 @@ function updateNewsFeed() {
             <a href="#/cve/${cveId}" class="badge badge-accent" style="font-family: var(--font-mono);">${cveId}</a>
           `).join('')}
         </div>
-        <button class="btn btn-secondary text-xs" onclick="window.open('${n.url || n.link || '#'}', '_blank')">
+        <button class="btn btn-secondary text-xs" data-article-url="${escapeHtml(n.url || n.link || '')}">
           Read Full Article <i data-lucide="external-link" style="width: 12px; height: 12px;"></i>
         </button>
       </div>
     </article>
     `;
   }).join("");
+
+  // Attach click handlers to 'Read Full Article' buttons (safe; avoids inline onclick injection)
+  container.querySelectorAll('[data-article-url]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const url = btn.dataset.articleUrl;
+      if (url) window.open(url, '_blank', 'noopener,noreferrer');
+    });
+  });
 
   if (typeof lucide !== "undefined") {
     lucide.createIcons();
@@ -1670,4 +1698,220 @@ function renderAbout(container) {
       </div>
     </div>
   `;
+}
+
+// ==========================================================================
+// 5. Polling Mechanism & Real-time Client
+// ==========================================================================
+let lastUpdatedTimestamp = null;
+let pollingIntervalId = null;
+let isConnectionLost = false;
+let connectionLostIndicator = null;
+
+function showConnectionLost() {
+  if (!connectionLostIndicator) {
+    connectionLostIndicator = document.createElement("div");
+    connectionLostIndicator.id = "connection-lost-indicator";
+    connectionLostIndicator.className = "connection-lost-banner";
+    connectionLostIndicator.innerHTML = `
+      <i data-lucide="wifi-off" class="inline-icon"></i>
+      <span>Connection lost. Retrying...</span>
+    `;
+    document.body.appendChild(connectionLostIndicator);
+    if (typeof lucide !== "undefined") {
+      lucide.createIcons();
+    }
+  }
+}
+
+function hideConnectionLost() {
+  if (connectionLostIndicator) {
+    connectionLostIndicator.remove();
+    connectionLostIndicator = null;
+  }
+}
+
+function initPolling() {
+  if (pollingIntervalId) clearInterval(pollingIntervalId);
+  pollStatus(); // Initial check
+  pollingIntervalId = setInterval(pollStatus, 5000);
+}
+
+async function pollStatus() {
+  try {
+    const response = await fetch('/api/dashboard/status');
+    if (!response.ok) throw new Error("Dashboard status request failed");
+
+    if (isConnectionLost) {
+      isConnectionLost = false;
+      hideConnectionLost();
+    }
+
+    const data = await response.json();
+    const currentUpdated = data.last_updated;
+
+    if (lastUpdatedTimestamp === null) {
+      lastUpdatedTimestamp = currentUpdated;
+    } else if (lastUpdatedTimestamp !== currentUpdated) {
+      console.log("[Polling] Update detected! Refreshing dashboard...");
+      lastUpdatedTimestamp = currentUpdated;
+      await refreshDashboardData();
+    }
+  } catch (error) {
+    console.warn("[Polling] Connection error:", error);
+    if (!isConnectionLost) {
+      isConnectionLost = true;
+      showConnectionLost();
+    }
+  }
+}
+
+async function refreshDashboardData() {
+  try {
+    const response = await fetch('/api/dashboard/summary');
+    if (!response.ok) throw new Error("Dashboard summary fetch failed");
+    const payload = await response.json();
+
+    state.cves = Array.isArray(payload.cves) ? payload.cves : [];
+
+    const syncTimestamp = document.getElementById("sync-timestamp");
+    if (syncTimestamp) {
+      syncTimestamp.textContent = new Date().toLocaleTimeString();
+    }
+
+    const hash = window.location.hash || "#/dashboard";
+
+    if (hash === "#/dashboard") {
+      updateDashboardDOM(payload);
+    } else if (hash === "#/cves") {
+      updateCVETable();
+    } else if (hash === "#/news") {
+      const newsResponse = await fetch('/api/rss/articles?page=1&per_page=100');
+      if (newsResponse.ok) {
+        const newsPayload = await newsResponse.json();
+        window.liveNews = (newsPayload && Array.isArray(newsPayload.articles)) ? newsPayload.articles : [];
+        updateNewsFeed();
+      }
+    }
+  } catch (error) {
+    console.error("[Polling] Error refreshing data:", error);
+  }
+}
+
+function updateDashboardDOM(payload) {
+  const cves = (payload.cves || []).filter(Boolean);
+  const total = cves.length || payload.cve_count || 0;
+  const critical = cves.filter(c => (c.severity || '').toLowerCase() === 'critical').length;
+  const high = cves.filter(c => (c.severity || '').toLowerCase() === 'high').length;
+  const medium = cves.filter(c => (c.severity || '').toLowerCase() === 'medium').length;
+  const low = cves.filter(c => (c.severity || '').toLowerCase() === 'low').length;
+  const kevCount = cves.filter(c => c.kev || false).length;
+  const avgEpss = total ? ((cves.reduce((sum, c) => sum + (Number(c.cvss) || 0), 0) / total)).toFixed(1) : '0.0';
+  const recentCVEs = cves.slice(0, 5);
+  const recentNews = (payload.recent_articles || []).slice(0, 4);
+
+  // Update Stats values
+  const totalCvesEl = document.getElementById("stat-total-cves");
+  if (totalCvesEl) totalCvesEl.textContent = payload.cve_count || total;
+
+  const critCvesEl = document.getElementById("stat-critical-cves");
+  if (critCvesEl) critCvesEl.textContent = critical;
+  const critFillEl = document.getElementById("stat-critical-fill");
+  if (critFillEl) critFillEl.style.width = `${total ? (critical/total*100).toFixed(0) : 0}%`;
+
+  const kevCvesEl = document.getElementById("stat-kev-cves");
+  if (kevCvesEl) kevCvesEl.textContent = kevCount;
+  const kevFillEl = document.getElementById("stat-kev-fill");
+  if (kevFillEl) kevFillEl.style.width = `${total ? (kevCount/total*100).toFixed(0) : 0}%`;
+
+  const avgEpssEl = document.getElementById("stat-avg-epss");
+  if (avgEpssEl) avgEpssEl.textContent = `${avgEpss}%`;
+  const epssFillEl = document.getElementById("stat-epss-fill");
+  if (epssFillEl) epssFillEl.style.width = `${avgEpss}%`;
+
+  // Update Recent CVEs Table Body
+  const recentCvesTbody = document.getElementById("dashboard-recent-cves-body");
+  if (recentCvesTbody) {
+    recentCvesTbody.innerHTML = recentCVEs.map(c => {
+      const cvss = c.cvss ? Number(c.cvss).toFixed(1) : 'N/A';
+      const severity = c.severity ? c.severity : 'Unknown';
+      const severityClass = c.severity ? c.severity.toLowerCase() : 'unknown';
+      const epss = c.epss ? (Number(c.epss) * 100).toFixed(2) : 'N/A';
+      const vendor = c.vendor || 'Not Enriched';
+      const product = c.product || 'Unknown';
+      return `
+        <tr class="table-row-hover" onclick="window.location.hash='#/cve/${c.id}'">
+          <td style="font-family: var(--font-mono); color: var(--accent-cyan);">${c.id}</td>
+          <td>
+            <div style="font-weight: 500;">${vendor}</div>
+            <div style="font-size: 0.75rem; color: var(--text-muted);">${product}</div>
+          </td>
+          <td style="font-weight: 600; text-align: center;">${cvss}</td>
+          <td><span class="badge badge-${severityClass}">${severity}</span></td>
+          <td style="font-family: var(--font-mono); text-align: center;">${epss}${epss !== 'N/A' ? '%' : ''}</td>
+          <td>${c.kev ? '<span class="badge badge-kev">KEV</span>' : '<span style="color: var(--text-muted); font-size: 0.75rem;">—</span>'}</td>
+        </tr>
+      `;
+    }).join("");
+  }
+
+  // Update Recent News Grid
+  const recentNewsGrid = document.getElementById("dashboard-recent-news-grid");
+  if (recentNewsGrid) {
+    recentNewsGrid.innerHTML = recentNews.map(n => `
+      <div class="search-mini-card" style="justify-content: space-between; min-height: 140px; cursor: pointer;" onclick="window.location.hash='#/news'">
+        <div>
+          <div style="display: flex; justify-content: space-between; font-size: 0.7rem; color: var(--text-muted); margin-bottom: 0.25rem;">
+            <span>${n.source || 'Unknown Feed'}</span>
+            <span>${n.published_date ? new Date(n.published_date).toLocaleDateString() : 'No date'}</span>
+          </div>
+          <h4 style="font-size: 0.85rem; font-weight: 600; line-height: 1.3; color: var(--text-primary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${n.title}</h4>
+        </div>
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 0.5rem; font-size: 0.75rem;">
+          <span style="color: var(--accent-cyan); font-weight: 500;">${n.tags || 'Threat Intel'}</span>
+          <span style="color: var(--text-muted);">${n.url ? 'Read' : ''}</span>
+        </div>
+      </div>
+    `).join("");
+  }
+
+  // Update Top Risk list
+  const topRiskList = document.getElementById("dashboard-top-risk-list");
+  if (topRiskList) {
+    topRiskList.innerHTML = recentCVEs.map(c => {
+      const cvss = c.cvss ? Number(c.cvss).toFixed(1) : 'N/A';
+      const severity = c.severity || 'Unknown';
+      const severityClass = (c.severity || 'unknown').toLowerCase();
+      const product = c.product || 'Not Enriched';
+      return `
+        <div style="display: flex; align-items: center; justify-content: space-between; padding: 0.5rem; background-color: rgba(11, 18, 32, 0.4); border: 1px solid var(--border-color); border-radius: var(--radius-md); cursor: pointer;" onclick="window.location.hash='#/cve/${c.id}'">
+          <div style="display: flex; flex-direction: column; gap: 0.15rem;">
+            <span style="font-family: var(--font-mono); font-weight: 600; font-size: 0.85rem; color: var(--accent-cyan);">${c.id}</span>
+            <span style="font-size: 0.7rem; color: var(--text-secondary); max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${product}</span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 0.5rem;">
+            <span class="badge badge-${severityClass}" style="font-size: 0.65rem; padding: 0.15rem 0.35rem; min-width: 35px; text-align: center;">${cvss}</span>
+            ${c.kev ? '<span class="badge badge-kev" style="font-size: 0.6rem; padding: 0.15rem 0.3rem;">KEV</span>' : ''}
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  // Update Timeline
+  const dTimelineList = document.getElementById("dashboard-timeline-list");
+  if (dTimelineList) {
+    dTimelineList.innerHTML = recentCVEs.length > 0 ? recentCVEs.map(c => `
+      <div class="timeline-item">
+        <span class="timeline-marker info"></span>
+        <div class="timeline-time">${c.published_date ? new Date(c.published_date).toLocaleDateString() : 'Recent'}</div>
+        <h4 class="timeline-header">${c.id}</h4>
+        <p class="timeline-desc">${c.description ? c.description.slice(0, 120) : 'CVE record available.'}</p>
+      </div>
+    `).join("") : '<div class="empty-state">No recent CVE activity yet.</div>';
+  }
+
+  if (typeof lucide !== "undefined") {
+    lucide.createIcons();
+  }
 }
