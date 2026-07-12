@@ -31,10 +31,6 @@ class CVE(db.Model):
     cwe = db.Column(db.String(50), nullable=True)
     references = db.Column(db.Text, nullable=True)
     
-    # Processing Status
-    cve_processed = db.Column(db.Boolean, default=False, nullable=False)
-    last_processed_at = db.Column(db.DateTime, nullable=True)
-    
     # Timestamps
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
@@ -60,6 +56,10 @@ class Article(db.Model):
     summary = db.Column(db.Text, nullable=True)
     tags = db.Column(db.String(500), nullable=True)         # Comma-separated categories
     published_date = db.Column(db.DateTime, nullable=True)
+
+    # Processing Status
+    cve_processed = db.Column(db.Boolean, default=False, nullable=False)
+    last_processed_at = db.Column(db.DateTime, nullable=True)
 
     # Timestamps
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
