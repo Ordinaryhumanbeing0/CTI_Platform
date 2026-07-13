@@ -3506,3 +3506,4 @@ WHERE %(param_1)s = article_cves.article_id AND cves.id = article_cves.cve_id AN
 2026-06-29 21:10:25 | INFO     | modules.cve.processor | Article 184: found=0 invalid=0 new=0 dup=0 rel_created=0
 2026-06-29 21:10:25 | INFO     | modules.cve.processor | Processing article id=185
 2026-06-29 21:10:25 | INFO     | modules.cve.processor | Article 185: found=0 invalid=0 new=0 dup=0 rel_created=0
+2026-07-13 21:04:50 | INFO     | modules.rss.scheduler | RSS Scheduler started (10 minute interval).

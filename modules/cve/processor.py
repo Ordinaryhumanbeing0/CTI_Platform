@@ -1,4 +1,5 @@
 """High-level CVE processing pipeline for articles."""
+from datetime import datetime
 from typing import List, Tuple
 from modules.cve.extractor import extract_cves_from_text
 from modules.cve.normalizer import normalize_cve
@@ -7,6 +8,8 @@ from modules.cve.deduplicator import filter_new_cves
 from modules.cve.storage import store_cves, create_article_relationships
 from modules.utils.logger import get_logger
 from database.models import Article
+from datetime import datetime
+from database.db import db
 
 logger = get_logger(__name__)
 
@@ -27,10 +30,10 @@ def process_all_articles(batch_size: int = 100) -> dict:
     }
 
     # Iterate articles in batches
-    query = Article.query.order_by(Article.id.asc())
+    Article.query.filter_by(cve_processed=False)
     offset = 0
     while True:
-        batch = query.limit(batch_size).offset(offset).all()
+        batch = Article.query.limit(batch_size).offset(offset).all()
         if not batch:
             break
         for article in batch:
@@ -71,6 +74,11 @@ def process_all_articles(batch_size: int = 100) -> dict:
                 unique_norm = list(dict.fromkeys(normalized))
                 created = create_article_relationships(article.id, unique_norm)
                 summary["relationships_created"] += created
+
+                article.cve_processed = True
+                article.last_processed_at = datetime.utcnow()
+                
+                db.session.commit()
 
                 logger.info("Article %s: found=%d invalid=%d new=%d dup=%d rel_created=%d",
                             article.id, len(raw), invalid, inserted, dup_count, created)
