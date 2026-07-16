@@ -1,24 +1,45 @@
-"""High-level CVE processing pipeline for articles."""
+"""
+High-level CVE processing pipeline.
+
+Processes all unprocessed articles by:
+
+1. Extracting CVEs
+2. Normalizing CVEs
+3. Validating CVEs
+4. Deduplicating against the database
+5. Storing new CVEs
+6. Linking CVEs to Articles
+7. Marking the article as processed
+"""
+
 from datetime import datetime
-from typing import List, Tuple
+
+from database.db import db
+from database.models import Article
+
 from modules.cve.extractor import extract_cves_from_text
 from modules.cve.normalizer import normalize_cve
 from modules.cve.validator import validate_cve
 from modules.cve.deduplicator import filter_new_cves
-from modules.cve.storage import store_cves, create_article_relationships
+from modules.cve.storage import (
+    store_cves,
+    create_article_relationships,
+)
 from modules.utils.logger import get_logger
-from database.models import Article
-from datetime import datetime
-from database.db import db
 
 logger = get_logger(__name__)
 
 
 def process_all_articles(batch_size: int = 100) -> dict:
-    """Process all articles and extract CVEs.
-
-    Returns a summary dict.
     """
+    Process every article that has not yet undergone CVE extraction.
+
+    Returns
+    -------
+    dict
+        Processing summary.
+    """
+
     summary = {
         "articles_processed": 0,
         "cves_found": 0,
@@ -29,61 +50,152 @@ def process_all_articles(batch_size: int = 100) -> dict:
         "errors": 0,
     }
 
-    # Iterate articles in batches
-    Article.query.filter_by(cve_processed=False)
-    offset = 0
     while True:
-        batch = Article.query.limit(batch_size).offset(offset).all()
+
+        # Always fetch the next batch of UNPROCESSED articles.
+        batch = (
+            Article.query
+            .filter_by(cve_processed=False)
+            .order_by(Article.id.asc())
+            .limit(batch_size)
+            .all()
+        )
+
         if not batch:
             break
+
+        logger.info("Processing batch of %d article(s)...", len(batch))
+
         for article in batch:
+
             try:
-                logger.info("Processing article id=%s", article.id)
+
+                logger.info(
+                    "Processing Article ID=%s | %s",
+                    article.id,
+                    article.title,
+                )
+
                 summary["articles_processed"] += 1
 
-                text = ' '.join(filter(None, [article.title, article.summary]))
-                # article body not currently stored; if present add here
+                #########################################################
+                # Build searchable text
+                #########################################################
 
-                raw = extract_cves_from_text(text)
-                summary["cves_found"] += len(raw)
+                text = " ".join(
+                    filter(
+                        None,
+                        [
+                            article.title,
+                            article.summary,
+                        ],
+                    )
+                )
 
-                # Normalize and validate
+                #########################################################
+                # Extract CVEs
+                #########################################################
+
+                raw_matches = extract_cves_from_text(text)
+
+                logger.info(
+                    "Raw CVEs found: %s",
+                    raw_matches,
+                )
+
+                summary["cves_found"] += len(raw_matches)
+
+                #########################################################
+                # Normalize + Validate
+                #########################################################
+
                 normalized = []
-                invalid = 0
-                for r in raw:
-                    n = normalize_cve(r)
-                    ok, reason = validate_cve(n)
-                    if ok:
-                        normalized.append(n)
+
+                for raw in raw_matches:
+
+                    cve = normalize_cve(raw)
+
+                    valid, reason = validate_cve(cve)
+
+                    if valid:
+                        normalized.append(cve)
                     else:
-                        invalid += 1
-                        logger.debug("Invalid CVE '%s' reason=%s", r, reason)
-                summary["invalid_matches"] += invalid
+                        summary["invalid_matches"] += 1
 
-                # Deduplicate across DB
-                new_cves, dup_count = filter_new_cves(normalized)
-                summary["duplicates"] += dup_count
+                        logger.warning(
+                            "Rejected %s (%s)",
+                            raw,
+                            reason,
+                        )
 
+                normalized = list(dict.fromkeys(normalized))
+
+                #########################################################
+                # Remove existing CVEs
+                #########################################################
+
+                new_cves, duplicates = filter_new_cves(normalized)
+
+                summary["duplicates"] += duplicates
+
+                #########################################################
                 # Store new CVEs
-                inserted, err = store_cves(new_cves)
-                summary["new_cves"] += inserted
-                summary["errors"] += err
+                #########################################################
 
-                # Create relationships (for both new and existing CVEs normalized)
-                # Use unique normalized list
-                unique_norm = list(dict.fromkeys(normalized))
-                created = create_article_relationships(article.id, unique_norm)
-                summary["relationships_created"] += created
+                inserted, errors = store_cves(new_cves)
+
+                summary["new_cves"] += inserted
+                summary["errors"] += errors
+
+                #########################################################
+                # Link Article <-> CVEs
+                #########################################################
+
+                relationships = create_article_relationships(
+                    article.id,
+                    normalized,
+                )
+
+                summary["relationships_created"] += relationships
+
+                #########################################################
+                # Mark article as processed
+                #########################################################
 
                 article.cve_processed = True
                 article.last_processed_at = datetime.utcnow()
-                
+
                 db.session.commit()
 
-                logger.info("Article %s: found=%d invalid=%d new=%d dup=%d rel_created=%d",
-                            article.id, len(raw), invalid, inserted, dup_count, created)
-            except Exception as exc:  # pylint: disable=broad-except
-                logger.error("Error processing article %s: %s", article.id, exc, exc_info=True)
+                logger.info(
+                    "Finished Article %s | Found=%d | New=%d | Linked=%d",
+                    article.id,
+                    len(normalized),
+                    inserted,
+                    relationships,
+                )
+
+            except Exception as exc:
+
+                db.session.rollback()
+
                 summary["errors"] += 1
-        offset += batch_size
+
+                logger.exception(
+                    "Failed processing Article %s: %s",
+                    article.id,
+                    exc,
+                )
+
+    logger.info("=" * 60)
+    logger.info("CVE Processing Finished")
+    logger.info("Articles processed : %d", summary["articles_processed"])
+    logger.info("CVEs found         : %d", summary["cves_found"])
+    logger.info("New CVEs           : %d", summary["new_cves"])
+    logger.info("Duplicates         : %d", summary["duplicates"])
+    logger.info("Relationships      : %d", summary["relationships_created"])
+    logger.info("Invalid            : %d", summary["invalid_matches"])
+    logger.info("Errors             : %d", summary["errors"])
+    logger.info("=" * 60)
+
     return summary

@@ -2,7 +2,7 @@ import json
 from datetime import datetime
 
 from flask import Blueprint, jsonify, render_template, request
-from sqlalchemy import distinct, func, text
+from sqlalchemy import distinct, func, text, desc
 
 from database.db import db
 from database.models import Article, CVE
@@ -77,10 +77,10 @@ def dashboard_summary():
             Article.created_at.desc(),
         ).limit(10).all()
         cve_count = CVE.query.count()
+        
         recent_cves = CVE.query.order_by(
-            CVE.published_date.desc(),
-            CVE.created_at.desc(),
-        ).limit(10).all()
+            desc(CVE.created_at)
+        ).all()
 
         sources_list = [source[0] for source in db.session.query(distinct(Article.source)).order_by(Article.source).all() if source[0]]
 

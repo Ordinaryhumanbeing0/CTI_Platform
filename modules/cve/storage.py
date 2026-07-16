@@ -22,6 +22,7 @@ def store_cves(cve_ids: List[str]) -> Tuple[int, int]:
             obj = CVE(id=cve_id)
             db.session.add(obj)
             inserted += 1
+            logger.info("Inserted CVE: %s", cve_id)
         db.session.commit()
     except SQLAlchemyError as exc:
         db.session.rollback()
@@ -47,8 +48,8 @@ def create_article_relationships(article_id: int, cve_ids: List[str]) -> int:
                 created += 1
         db.session.add(article)
         db.session.commit()
-    except SQLAlchemyError as exc:
+    except Exception as exc:
         db.session.rollback()
-        logger.error("DB error creating relationships for article %s: %s", article_id, exc, exc_info=True)
+        logger.exception("Error storing CVEs")
         created = 0
     return created
